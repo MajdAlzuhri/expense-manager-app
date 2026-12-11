@@ -15,7 +15,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _currentIndex = 0; // index الشاشة الحالية (0 = Home, 1 = Profile)
+  int _currentIndex = 0;
 
   List<TransactionModel> _transactions = [];
   bool _isLoading = true;
@@ -30,7 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadTransactions();
   }
 
-  // جلب المصاريف وحساب المجاميع
+  // Load transactions and calculate totals.
   Future<void> _loadTransactions() async {
     setState(() => _isLoading = true);
 
@@ -40,6 +40,8 @@ class _HomeScreenState extends State<HomeScreen> {
     double income = 0.0;
     double expense = 0.0;
 
+    // Calculate totals using ALL transactions,
+    // including transactions hidden from the list.
     for (var item in list) {
       if (item.type == 'income') {
         income += item.amount;
@@ -48,11 +50,17 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
+    if (!mounted) return;
+
     setState(() {
-      _transactions = list;
+      // Display only transactions that are not deleted.
+      _transactions = list.where((item) => !item.isDeleted).toList();
+
+      // Keep all transactions included in financial calculations.
       _totalIncome = income;
       _totalExpense = expense;
       _totalBalance = income - expense;
+
       _isLoading = false;
     });
   }
@@ -81,6 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return DateFormat('yyyy-MM-dd').format(date);
   }
 
+  // Delete transaction confirmation.
   void _confirmDeleteTransaction(TransactionModel tx) {
     if (tx.id == null) return;
 
@@ -92,23 +101,30 @@ class _HomeScreenState extends State<HomeScreen> {
         return AlertDialog(
           title: const Text('Delete Transaction'),
           content: Text(
-            'Are you sure you want to delete "${tx.title}" (\$${tx.amount.toStringAsFixed(2)})?\n\n'
-            'Do you want to adjust your total balance accordingly?',
+            'Are you sure you want to delete "${tx.title}" '
+            '(\$${tx.amount.toStringAsFixed(2)})?\n\n'
+            'Choose how you want to handle this transaction.',
           ),
           actions: [
+            // Cancel
             TextButton(
               onPressed: () => Navigator.pop(dCtx),
               child: const Text('Cancel'),
             ),
+
+            // Delete Only
             TextButton(
               onPressed: () async {
                 Navigator.pop(dCtx);
-                bool success = await DatabaseService.deleteTransaction(tx.id!);
+
+                final success = await DatabaseService.deleteTransaction(tx.id!);
+
+                if (!mounted) return;
+
                 if (success) {
-                  _showMessage(
-                    'Transaction deleted without balance adjustment.',
-                  );
-                  _loadTransactions();
+                  _showMessage('Transaction deleted without refund.');
+
+                  await _loadTransactions();
                 } else {
                   _showMessage('Failed to delete transaction.');
                 }
@@ -118,48 +134,47 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(color: Colors.orange),
               ),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () async {
-                Navigator.pop(dCtx);
 
-                final userId = int.parse(widget.userData['id'].toString());
-                final adjustmentTx = TransactionModel(
-                  userId: userId,
-                  title: isExpense
-                      ? 'Refund: ${tx.title}'
-                      : 'Reversal: ${tx.title}',
-                  amount: tx.amount,
-                  type: isExpense ? 'income' : 'expense',
-                  category: 'Other',
-                  transactionDate: DateTime.now(),
-                );
+            // Delete & Refund
+            // This option is available only for expenses.
+            if (isExpense)
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: () async {
+                  Navigator.pop(dCtx);
 
-                bool deleted = await DatabaseService.deleteTransaction(tx.id!);
-                if (deleted) {
-                  await DatabaseService.addTransaction(adjustmentTx);
-                  _showMessage('Transaction deleted & balance adjusted!');
-                  _loadTransactions();
-                } else {
-                  _showMessage('Failed to delete transaction.');
-                }
-              },
-              child: const Text(
-                'Delete & Adjust Balance',
-                style: TextStyle(color: Colors.white),
+                  final success =
+                      await DatabaseService.refundAndDeleteTransaction(tx.id!);
+
+                  if (!mounted) return;
+
+                  if (success) {
+                    _showMessage('Expense deleted and refunded successfully!');
+
+                    await _loadTransactions();
+                  } else {
+                    _showMessage('Failed to refund transaction.');
+                  }
+                },
+                child: const Text(
+                  'Delete & Refund',
+                  style: TextStyle(color: Colors.white),
+                ),
               ),
-            ),
           ],
         );
       },
     );
   }
 
+  // Add new transaction bottom sheet.
   void _showAddTransactionSheet() {
     final titleController = TextEditingController();
     final amountController = TextEditingController();
+
     String selectedType = 'expense';
     String selectedCategory = 'Food';
+
     DateTime selectedDate = DateTime.now();
 
     showModalBottomSheet(
@@ -186,7 +201,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     'Add New Transaction',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
+
                   const SizedBox(height: 16),
+
+                  // Transaction type.
                   Row(
                     children: [
                       Expanded(
@@ -196,7 +214,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           selectedColor: Colors.red.shade100,
                           onSelected: (selected) {
                             if (selected) {
-                              setModalState(() => selectedType = 'expense');
+                              setModalState(() {
+                                selectedType = 'expense';
+                              });
                             }
                           },
                         ),
@@ -209,14 +229,19 @@ class _HomeScreenState extends State<HomeScreen> {
                           selectedColor: Colors.green.shade100,
                           onSelected: (selected) {
                             if (selected) {
-                              setModalState(() => selectedType = 'income');
+                              setModalState(() {
+                                selectedType = 'income';
+                              });
                             }
                           },
                         ),
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 16),
+
+                  // Title.
                   TextField(
                     controller: titleController,
                     decoration: const InputDecoration(
@@ -225,7 +250,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       border: OutlineInputBorder(),
                     ),
                   ),
+
                   const SizedBox(height: 12),
+
+                  // Amount.
                   TextField(
                     controller: amountController,
                     keyboardType: const TextInputType.numberWithOptions(
@@ -237,7 +265,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       border: OutlineInputBorder(),
                     ),
                   ),
+
                   const SizedBox(height: 12),
+
+                  // Category.
                   DropdownButtonFormField<String>(
                     value: selectedCategory,
                     decoration: const InputDecoration(
@@ -259,11 +290,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                     onChanged: (val) {
                       if (val != null) {
-                        setModalState(() => selectedCategory = val);
+                        setModalState(() {
+                          selectedCategory = val;
+                        });
                       }
                     },
                   ),
+
                   const SizedBox(height: 12),
+
+                  // Transaction date.
                   OutlinedButton.icon(
                     icon: const Icon(Icons.calendar_today_outlined),
                     label: Text('Date: ${_formatDate(selectedDate)}'),
@@ -278,6 +314,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2100),
                       );
+
                       if (pickedDate != null) {
                         setModalState(() {
                           selectedDate = pickedDate;
@@ -285,7 +322,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       }
                     },
                   ),
+
                   const SizedBox(height: 20),
+
+                  // Save transaction.
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14),
@@ -314,6 +354,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       }
 
                       final amount = double.tryParse(amountText);
+
                       if (amount == null || amount <= 0) {
                         showDialog(
                           context: ctx,
@@ -339,7 +380,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           builder: (dCtx) => AlertDialog(
                             title: const Text('Insufficient Balance'),
                             content: Text(
-                              'Your current balance is \$${_totalBalance.toStringAsFixed(2)}. You cannot add an expense of \$${amount.toStringAsFixed(2)}.',
+                              'Your current balance is '
+                              '\$${_totalBalance.toStringAsFixed(2)}. '
+                              'You cannot add an expense of '
+                              '\$${amount.toStringAsFixed(2)}.',
                             ),
                             actions: [
                               TextButton(
@@ -367,12 +411,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       Navigator.pop(ctx);
 
-                      bool success = await DatabaseService.addTransaction(
+                      final success = await DatabaseService.addTransaction(
                         newTx,
                       );
+
+                      if (!mounted) return;
+
                       if (success) {
                         _showMessage('Transaction added successfully!');
-                        _loadTransactions();
+
+                        await _loadTransactions();
                       } else {
                         _showMessage('Failed to add transaction.');
                       }
@@ -385,10 +433,13 @@ class _HomeScreenState extends State<HomeScreen> {
           },
         );
       },
-    );
+    ).then((_) {
+      titleController.dispose();
+      amountController.dispose();
+    });
   }
 
-  // محتوى شاشة الـ Home
+  // Home tab content.
   Widget _buildHomeTab() {
     final userName = widget.userData['name'] ?? 'User';
 
@@ -396,7 +447,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onRefresh: _loadTransactions,
       child: Column(
         children: [
-          // 1. بطاقة الرصيد
+          // 1. Balance card.
           Card(
             margin: const EdgeInsets.all(16),
             elevation: 4,
@@ -411,7 +462,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     'Welcome, $userName',
                     style: const TextStyle(fontSize: 16, color: Colors.grey),
                   ),
+
                   const SizedBox(height: 8),
+
                   Text(
                     '\$${_totalBalance.toStringAsFixed(2)}',
                     style: TextStyle(
@@ -420,10 +473,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: _totalBalance >= 0 ? Colors.green : Colors.red,
                     ),
                   ),
+
                   const Divider(height: 32),
+
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
+                      // Income.
                       Row(
                         children: [
                           const Icon(Icons.arrow_downward, color: Colors.green),
@@ -446,6 +502,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
+
+                      // Expense.
                       Row(
                         children: [
                           const Icon(Icons.arrow_upward, color: Colors.red),
@@ -475,7 +533,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // 2. ترويسة القائمة
+          // 2. Recent transactions title.
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Align(
@@ -487,7 +545,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // 3. قائمة العمليات
+          // 3. Transactions list.
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -514,25 +572,32 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: isIncome ? Colors.green : Colors.red,
                             ),
                           ),
+
                           title: Text(
                             tx.title,
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
+
                           subtitle: Text(
-                            '${tx.category} • ${_formatDate(tx.transactionDate)}',
+                            '${tx.category} • '
+                            '${_formatDate(tx.transactionDate)}',
                           ),
+
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                '${isIncome ? '+' : '-'}\$${tx.amount.toStringAsFixed(2)}',
+                                '${isIncome ? '+' : '-'}'
+                                '\$${tx.amount.toStringAsFixed(2)}',
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
                                   color: isIncome ? Colors.green : Colors.red,
                                 ),
                               ),
+
                               const SizedBox(width: 8),
+
                               IconButton(
                                 icon: const Icon(
                                   Icons.delete_outline,
@@ -554,7 +619,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // قائمة الشاشات للتنقل بينها
+    // Screens navigation.
     final List<Widget> pages = [
       _buildHomeTab(),
       ProfileScreen(userData: widget.userData),
@@ -563,7 +628,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: _currentIndex == 0
           ? AppBar(title: const Text('Expense Manager'), centerTitle: true)
-          : null, // إخفاء الـ AppBar عند الانتقال لشاشة الـ Profile لعدم التكرار
+          : null,
 
       body: pages[_currentIndex],
 
@@ -572,8 +637,9 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: _showAddTransactionSheet,
               child: const Icon(Icons.add),
             )
-          : null, // إخفاء زر الإضافة في صفحة البروفايل
-      // شريط التنقل السفلي (Bottom Navigation Bar)
+          : null,
+
+      // Bottom Navigation Bar.
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         onTap: (index) {

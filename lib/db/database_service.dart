@@ -26,12 +26,11 @@ class DatabaseService {
         final data = jsonDecode(response.body);
         return data['status'] == 'success';
       }
+
       return false;
     } catch (e, stackTrace) {
-      print("===== REGISTER DETAILED ERROR =====");
       print(e);
       print(stackTrace);
-      print("===================================");
       return false;
     }
   }
@@ -49,8 +48,10 @@ class DatabaseService {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
+
         if (data['status'] == 'success' && data['user'] != null) {
           final user = data['user'];
+
           return <String, dynamic>{
             "id": user['id'].toString(),
             "name": user['name'],
@@ -58,12 +59,11 @@ class DatabaseService {
           };
         }
       }
+
       return null;
     } catch (e, stackTrace) {
-      print("===== LOGIN DETAILED ERROR =====");
       print(e);
       print(stackTrace);
-      print("===================================");
       return null;
     }
   }
@@ -89,12 +89,11 @@ class DatabaseService {
         final data = jsonDecode(response.body);
         return data['status'] == 'success';
       }
+
       return false;
     } catch (e, stackTrace) {
-      print("===== ADD TRANSACTION ERROR =====");
       print(e);
       print(stackTrace);
-      print("=================================");
       return false;
     }
   }
@@ -108,28 +107,25 @@ class DatabaseService {
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
+
         final List items = decoded is List
             ? decoded
             : (decoded['data'] ?? decoded['transactions'] ?? []);
 
         return items.map((item) {
-          final stringMap = <String, String>{};
-          (item as Map).forEach((key, value) {
-            stringMap[key.toString()] = value?.toString() ?? '';
-          });
-          return TransactionModel.fromMap(stringMap);
+          return TransactionModel.fromMap(Map<String, dynamic>.from(item));
         }).toList();
       }
+
       return [];
     } catch (e, stackTrace) {
-      print("===== GET TRANSACTIONS ERROR =====");
       print(e);
       print(stackTrace);
-      print("==================================");
       return [];
     }
   }
 
+  // Delete Only: hide the transaction without refunding it.
   static Future<bool> deleteTransaction(int transactionId) async {
     try {
       final response = await http.delete(
@@ -141,12 +137,32 @@ class DatabaseService {
         final data = jsonDecode(response.body);
         return data['status'] == 'success';
       }
+
       return false;
     } catch (e, stackTrace) {
-      print("===== DELETE TRANSACTION ERROR =====");
       print(e);
       print(stackTrace);
-      print("====================================");
+      return false;
+    }
+  }
+
+  // Delete & Refund: one backend operation.
+  static Future<bool> refundAndDeleteTransaction(int transactionId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/transactions/$transactionId/refund'),
+        headers: {'Content-Type': 'application/json'},
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['status'] == 'success';
+      }
+
+      return false;
+    } catch (e, stackTrace) {
+      print(e);
+      print(stackTrace);
       return false;
     }
   }

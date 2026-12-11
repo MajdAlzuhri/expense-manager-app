@@ -3,10 +3,11 @@ class TransactionModel {
   final int userId;
   final String title;
   final double amount;
-  final String type; // 'income' or 'expense'
+  final String type;
   final String category;
-  final DateTime transactionDate; // التاريخ المخصص للعملية
+  final DateTime transactionDate;
   final DateTime? createdAt;
+  final bool isDeleted;
 
   TransactionModel({
     this.id,
@@ -17,6 +18,7 @@ class TransactionModel {
     required this.category,
     required this.transactionDate,
     this.createdAt,
+    this.isDeleted = false,
   });
 
   factory TransactionModel.fromMap(Map<String, dynamic> map) {
@@ -27,11 +29,12 @@ class TransactionModel {
       amount: double.parse(map['amount'].toString()),
       type: map['type'].toString(),
       category: map['category'].toString(),
-      // تحويل تاريخ العملية القادم من MySQL إلى DateTime
       transactionDate: DateTime.parse(map['transaction_date'].toString()),
       createdAt: map['created_at'] != null
           ? DateTime.tryParse(map['created_at'].toString())
           : null,
+      isDeleted:
+          map['is_deleted'] == true || map['is_deleted'].toString() == '1',
     );
   }
 
@@ -42,7 +45,6 @@ class TransactionModel {
       'amount': amount,
       'type': type,
       'category': category,
-      // تحويل تاريخ العملية إلى صيغة YYYY-MM-DD ليفهمها MySQL
       'transaction_date':
           "${transactionDate.year.toString().padLeft(4, '0')}-"
           "${transactionDate.month.toString().padLeft(2, '0')}-"
