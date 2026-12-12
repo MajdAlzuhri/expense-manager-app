@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'db/database_service.dart';
 import 'models/transaction_model.dart';
 import 'profile_screen.dart';
+import 'notification_service.dart';
 
 class HomeScreen extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -125,6 +126,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   _showMessage('Transaction deleted without refund.');
 
                   await _loadTransactions();
+
+                  if (isExpense) {
+                    await NotificationService.instance.notifyExpenseDeleted(
+                      title: tx.title,
+                      amount: tx.amount,
+                      refunded: false,
+                    );
+                  }
                 } else {
                   _showMessage('Failed to delete transaction.');
                 }
@@ -152,6 +161,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     _showMessage('Expense deleted and refunded successfully!');
 
                     await _loadTransactions();
+
+                    await NotificationService.instance.notifyExpenseDeleted(
+                      title: tx.title,
+                      amount: tx.amount,
+                      refunded: true,
+                    );
                   } else {
                     _showMessage('Failed to refund transaction.');
                   }
@@ -421,6 +436,26 @@ class _HomeScreenState extends State<HomeScreen> {
                         _showMessage('Transaction added successfully!');
 
                         await _loadTransactions();
+
+                        if (selectedType == 'expense') {
+                          // 1) تنبيه المصروف الكبير (> 3000)
+                          if (amount > 3000.0) {
+                            await NotificationService.instance
+                                .notifyLargeExpense(
+                                  title: title,
+                                  amount: amount,
+                                  threshold: 3000.0,
+                                );
+                          }
+
+                          // 2) تنبيه انخفاض الرصيد (<= 500)
+                          if (_totalBalance <= 500.0) {
+                            await NotificationService.instance.notifyLowBalance(
+                              currentBalance: _totalBalance,
+                              threshold: 500.0,
+                            );
+                          }
+                        }
                       } else {
                         _showMessage('Failed to add transaction.');
                       }
